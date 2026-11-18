@@ -37,17 +37,17 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenNewBook }) => {
 
         {/* Center / Stats (desktop only) */}
         <div className="hidden md:flex items-center gap-4 text-xs font-medium text-slate-500">
-          <span className="flex items-center gap-1.5">
+          <span className="flex items-center gap-1.5" title="Nombre total de livres dans la bibliothèque">
             <span className="w-2 h-2 rounded-full bg-slate-900" />
-            <span>Fonds : <strong>{stats.totalBooks}</strong> titres</span>
+            <span>Fonds : <strong>{stats.totalBooks}</strong> livres</span>
           </span>
-          <span className="flex items-center gap-1.5">
+          <span className="flex items-center gap-1.5" title="Nombre total d'exemplaires disponibles">
             <span className="w-2 h-2 rounded-full bg-emerald-500" />
-            <span>Disponibles : <strong className="text-emerald-700">{stats.availableCount}</strong></span>
+            <span>Exemplaires disponibles : <strong className="text-emerald-700">{stats.totalAvailableCopies}</strong></span>
           </span>
-          <span className="flex items-center gap-1.5">
-            <span className="w-2 h-2 rounded-full bg-rose-500" />
-            <span>Indisponibles : <strong className="text-rose-700">{stats.unavailableCount}</strong></span>
+          <span className="flex items-center gap-1.5" title="Nombre total d'exemplaires empruntés">
+            <span className="w-2 h-2 rounded-full bg-amber-500" />
+            <span>Empruntés : <strong className="text-amber-700">{stats.totalBorrowedCopies}</strong></span>
           </span>
         </div>
 

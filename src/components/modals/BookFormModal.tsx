@@ -58,7 +58,8 @@ export const BookFormModal: React.FC<BookFormModalProps> = ({
   const [author, setAuthor] = useState('');
   const [category, setCategory] = useState<BookCategory>('Littérature classique');
   const [isbn, setIsbn] = useState('');
-  const [status, setStatus] = useState<BookAvailability>('Disponible');
+  const [totalCopies, setTotalCopies] = useState<number>(1);
+  const [borrowedCopies, setBorrowedCopies] = useState<number>(0);
   const [publisher, setPublisher] = useState('');
   const [year, setYear] = useState<number>(new Date().getFullYear());
   const [pages, setPages] = useState<number>(250);
@@ -67,6 +68,12 @@ export const BookFormModal: React.FC<BookFormModalProps> = ({
   const [coverColor, setCoverColor] = useState(COLOR_THEMES[0].value);
   const [coverImage, setCoverImage] = useState<string>('');
   const [description, setDescription] = useState('');
+
+  // Calcul automatique de la disponibilité et du statut en temps réel
+  const safeTotal = Math.max(1, Number(totalCopies) || 1);
+  const safeBorrowed = Math.max(0, Math.min(Number(borrowedCopies) || 0, safeTotal));
+  const availableCopies = Math.max(0, safeTotal - safeBorrowed);
+  const calculatedStatus: BookAvailability = availableCopies > 0 ? 'Disponible' : 'Indisponible';
 
   // Scanner State
   const [isScannerRunning, setIsScannerRunning] = useState(false);
@@ -92,7 +99,12 @@ export const BookFormModal: React.FC<BookFormModalProps> = ({
       setAuthor(bookToEdit.author);
       setCategory(bookToEdit.category);
       setIsbn(bookToEdit.isbn);
-      setStatus(bookToEdit.status || (bookToEdit.availableCopies > 0 ? 'Disponible' : 'Indisponible'));
+      const initialTotal = bookToEdit.totalCopies || 1;
+      const initialBorrowed = typeof bookToEdit.borrowedCopies === 'number'
+        ? bookToEdit.borrowedCopies
+        : Math.max(0, initialTotal - (bookToEdit.availableCopies || 0));
+      setTotalCopies(initialTotal);
+      setBorrowedCopies(initialBorrowed);
       setPublisher(bookToEdit.publisher);
       setYear(bookToEdit.year);
       setPages(bookToEdit.pages);
@@ -110,7 +122,8 @@ export const BookFormModal: React.FC<BookFormModalProps> = ({
       setAuthor('');
       setCategory('Littérature classique');
       setIsbn('');
-      setStatus('Disponible');
+      setTotalCopies(1);
+      setBorrowedCopies(0);
       setPublisher('');
       setYear(new Date().getFullYear());
       setPages(250);
@@ -288,7 +301,8 @@ export const BookFormModal: React.FC<BookFormModalProps> = ({
         author: author.trim(),
         category,
         isbn: isbn.trim() || bookToEdit.isbn,
-        status,
+        totalCopies: safeTotal,
+        borrowedCopies: safeBorrowed,
         publisher: publisher.trim() || 'Éditions BiblioTech',
         year: Number(year) || new Date().getFullYear(),
         pages: Number(pages) || 100,
@@ -308,14 +322,13 @@ export const BookFormModal: React.FC<BookFormModalProps> = ({
         author: author.trim(),
         category,
         isbn: isbn.trim() || `978-2${Math.floor(10000000 + Math.random() * 90000000)}`,
-        status,
+        totalCopies: safeTotal,
+        borrowedCopies: safeBorrowed,
         publisher: publisher.trim() || 'Éditions BiblioTech',
         year: Number(year) || new Date().getFullYear(),
         pages: Number(pages) || 100,
         language,
         location: location.trim() || 'Rayon A-01',
-        totalCopies: 1,
-        availableCopies: status === 'Disponible' ? 1 : 0,
         coverColor,
         coverImage: coverImage.trim() || undefined,
         description: description.trim(),
@@ -474,36 +487,79 @@ export const BookFormModal: React.FC<BookFormModalProps> = ({
                 </div>
               )}
 
-              {/* DISPONIBILITÉ (Contrôlée exclusivement par le gestionnaire) */}
-              <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
-                <label className="text-xs font-bold text-slate-800 uppercase tracking-wider block">
-                  Disponibilité dans la bibliothèque *
-                </label>
-                <div className="grid grid-cols-2 gap-3">
-                  <button
-                    type="button"
-                    onClick={() => setStatus('Disponible')}
-                    className={`py-2 px-3 rounded-lg text-xs font-semibold border flex items-center justify-center gap-2 transition-all cursor-pointer ${
-                      status === 'Disponible'
-                        ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
-                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+              {/* GESTION DES EXEMPLAIRES & CALCUL AUTOMATIQUE DE LA DISPONIBILITÉ */}
+              <div className="p-4 bg-slate-50/90 rounded-xl border border-slate-200 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-slate-800 uppercase tracking-wider">
+                    Exemplaires & Disponibilité (Calcul automatique)
+                  </span>
+                  <span
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold shadow-xs ${
+                      calculatedStatus === 'Disponible'
+                        ? 'bg-emerald-600 text-white'
+                        : 'bg-rose-600 text-white'
                     }`}
                   >
-                    <span className="w-2.5 h-2.5 rounded-full bg-emerald-300" />
-                    <span>Disponible (en rayon)</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setStatus('Indisponible')}
-                    className={`py-2 px-3 rounded-lg text-xs font-semibold border flex items-center justify-center gap-2 transition-all cursor-pointer ${
-                      status === 'Indisponible'
-                        ? 'bg-rose-600 text-white border-rose-600 shadow-xs'
-                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
-                    }`}
-                  >
-                    <span className="w-2.5 h-2.5 rounded-full bg-rose-300" />
-                    <span>Indisponible</span>
-                  </button>
+                    <span className="w-1.5 h-1.5 rounded-full bg-white" />
+                    <span>Statut : {calculatedStatus}</span>
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {/* Nombre total d'exemplaires */}
+                  <div className="space-y-1">
+                    <label className="text-xs font-semibold text-slate-700 block">
+                      Nombre total d'exemplaires *
+                    </label>
+                    <input
+                      type="number"
+                      min="1"
+                      required
+                      value={totalCopies}
+                      onChange={e => {
+                        const val = Math.max(1, parseInt(e.target.value) || 1);
+                        setTotalCopies(val);
+                        if (borrowedCopies > val) {
+                          setBorrowedCopies(val);
+                        }
+                      }}
+                      className="w-full px-3 py-2 text-xs sm:text-sm font-mono bg-white border border-slate-200 rounded-lg text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-slate-900"
+                    />
+                    <span className="text-[11px] text-slate-500">Exemplaires possédés par la bibliothèque</span>
+                  </div>
+
+                  {/* Nombre d'exemplaires empruntés */}
+                  <div className="space-y-1">
+                    <label className="text-xs font-semibold text-slate-700 block">
+                      Nombre d'exemplaires empruntés *
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      max={safeTotal}
+                      required
+                      value={borrowedCopies}
+                      onChange={e => {
+                        const val = Math.max(0, Math.min(safeTotal, parseInt(e.target.value) || 0));
+                        setBorrowedCopies(val);
+                      }}
+                      className="w-full px-3 py-2 text-xs sm:text-sm font-mono bg-white border border-slate-200 rounded-lg text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-slate-900"
+                    />
+                    <span className="text-[11px] text-slate-500">Exemplaires actuellement sortis</span>
+                  </div>
+                </div>
+
+                {/* Recapitulatif dynamique de calcul */}
+                <div className="p-3 bg-white rounded-lg border border-slate-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                  <div className="space-y-0.5">
+                    <span className="text-slate-500 text-[11px] block">Règle de calcul : Total ({safeTotal}) - Empruntés ({safeBorrowed})</span>
+                    <span className="font-semibold text-slate-800">
+                      Disponibilité : <strong className={availableCopies > 0 ? 'text-emerald-700 font-bold' : 'text-rose-700 font-bold'}>{availableCopies}</strong> exemplaire{availableCopies > 1 ? 's' : ''} disponible{availableCopies > 1 ? 's' : ''}
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-slate-500 italic bg-slate-50 px-2.5 py-1 rounded-md border border-slate-100 shrink-0">
+                    Calculé automatiquement
+                  </div>
                 </div>
               </div>
 

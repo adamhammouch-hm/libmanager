@@ -23,8 +23,9 @@ export interface Book {
   language: string;
   location: string; // e.g. "Rayon B-14", "Section Littérature"
   totalCopies: number;
+  borrowedCopies: number;
   availableCopies: number;
-  status: BookAvailability; // 'Disponible' | 'Indisponible'
+  status: BookAvailability; // 'Disponible' | 'Indisponible' (calculé automatiquement)
   coverColor: string;
   coverImage?: string;
   description: string;

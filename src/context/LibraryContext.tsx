@@ -15,6 +15,25 @@ interface ToastMessage {
   message?: string;
 }
 
+// Automatic availability and status calculation logic
+// Disponibilité = Nombre total d'exemplaires - Nombre d'exemplaires empruntés
+// Si disponible > 0 => 'Disponible', si disponible == 0 => 'Indisponible'
+export const computeBookAvailability = (
+  totalCopiesInput: number,
+  borrowedCopiesInput: number
+): { totalCopies: number; borrowedCopies: number; availableCopies: number; status: BookAvailability } => {
+  const safeTotal = Math.max(1, Math.floor(Number(totalCopiesInput) || 1));
+  const safeBorrowed = Math.max(0, Math.min(Math.floor(Number(borrowedCopiesInput) || 0), safeTotal));
+  const availableCopies = Math.max(0, safeTotal - safeBorrowed);
+  const status: BookAvailability = availableCopies > 0 ? 'Disponible' : 'Indisponible';
+  return {
+    totalCopies: safeTotal,
+    borrowedCopies: safeBorrowed,
+    availableCopies,
+    status,
+  };
+};
+
 interface LibraryContextType {
   books: Book[];
   accounts: UserAccount[];
@@ -32,15 +51,19 @@ interface LibraryContextType {
     confirmPassword: string;
   }) => { success: boolean; message: string };
   logout: () => void;
-  // Book operations (Manager only)
-  addBook: (book: Omit<Book, 'id' | 'addedDate'>) => { success: boolean; message: string; book?: Book };
+  // Book operations (CRUD Manager)
+  addBook: (book: Omit<Book, 'id' | 'addedDate' | 'availableCopies' | 'status'> & { totalCopies: number; borrowedCopies?: number }) => { success: boolean; message: string; book?: Book };
   updateBook: (id: string, book: Partial<Book>) => { success: boolean; message: string };
   deleteBook: (id: string) => { success: boolean; message: string };
-  toggleBookAvailability: (id: string) => { success: boolean; message: string; newStatus?: BookAvailability };
-  setBookAvailability: (id: string, status: BookAvailability) => { success: boolean; message: string };
+  // Automatic Availability: Loan and Return operations
+  borrowBook: (id: string) => { success: boolean; message: string };
+  returnBook: (id: string) => { success: boolean; message: string };
   resetCatalogToDefault: () => void;
   stats: {
     totalBooks: number;
+    totalAvailableCopies: number;
+    totalCopies: number;
+    totalBorrowedCopies: number;
     availableCount: number;
     unavailableCount: number;
   };
@@ -96,22 +119,27 @@ export const LibraryProvider: React.FC<{ children: ReactNode }> = ({ children })
       if (parsed.length === 0) {
         return [];
       }
-      // Hydrate each book: preserve real copies, only fill missing fields with safe defaults
+      // Hydrate each book: compute automatic availability and copies consistency
       const hydrated: Book[] = parsed.map((b: any, index: number) => {
         const initialMatch = INITIAL_BOOKS.find(ib => ib.id === b.id);
         const cover = b.coverImage || initialMatch?.coverImage;
-        const status: BookAvailability = b.status === 'Indisponible' ? 'Indisponible' : 'Disponible';
-        const totalCopies = typeof b.totalCopies === 'number' && b.totalCopies > 0 ? b.totalCopies : 1;
-        // Preserve real availableCopies; enforce coherence with status and bounds
-        let availableCopies: number;
-        if (status === 'Indisponible') {
-          availableCopies = 0;
+        const totalCopies = typeof b.totalCopies === 'number' && b.totalCopies >= 1 
+          ? Math.floor(b.totalCopies) 
+          : (initialMatch?.totalCopies ?? 1);
+
+        let rawBorrowed: number;
+        if (typeof b.borrowedCopies === 'number' && !isNaN(b.borrowedCopies)) {
+          rawBorrowed = b.borrowedCopies;
+        } else if (typeof b.availableCopies === 'number' && !isNaN(b.availableCopies)) {
+          rawBorrowed = Math.max(0, totalCopies - Math.floor(b.availableCopies));
+        } else if (initialMatch) {
+          rawBorrowed = initialMatch.borrowedCopies;
         } else {
-          const raw = typeof b.availableCopies === 'number' ? b.availableCopies : totalCopies;
-          availableCopies = Math.min(Math.max(raw, 0), totalCopies);
-          // If stored value was 0 for a Disponible book, default to 1 (data inconsistency guard)
-          if (availableCopies === 0) availableCopies = 1;
+          rawBorrowed = b.status === 'Indisponible' ? totalCopies : 0;
         }
+
+        const { totalCopies: safeTotal, borrowedCopies: safeBorrowed, availableCopies, status } = computeBookAvailability(totalCopies, rawBorrowed);
+
         return {
           id: b.id || `book-${Date.now()}-${index}`,
           title: b.title || 'Sans titre',
@@ -123,7 +151,8 @@ export const LibraryProvider: React.FC<{ children: ReactNode }> = ({ children })
           pages: typeof b.pages === 'number' ? b.pages : 100,
           language: b.language || 'Français',
           location: b.location || 'Rayon A-01',
-          totalCopies,
+          totalCopies: safeTotal,
+          borrowedCopies: safeBorrowed,
           availableCopies,
           status,
           coverColor: b.coverColor || 'from-amber-900 to-stone-900',
@@ -316,7 +345,7 @@ export const LibraryProvider: React.FC<{ children: ReactNode }> = ({ children })
   };
 
   // Book Operation: Add Book (Manager only + Duplicate ISBN Prevention)
-  const addBook = (bookData: Omit<Book, 'id' | 'addedDate'>) => {
+  const addBook = (bookData: Omit<Book, 'id' | 'addedDate' | 'availableCopies' | 'status'> & { totalCopies: number; borrowedCopies?: number }) => {
     if (userSession?.role !== 'librarian') {
       addToast('error', 'Action non autorisée', 'Seul le gestionnaire peut ajouter un livre.');
       return { success: false, message: 'Action réservée au gestionnaire.' };
@@ -334,17 +363,24 @@ export const LibraryProvider: React.FC<{ children: ReactNode }> = ({ children })
       }
     }
 
+    // Calcul automatique de la disponibilité et du statut
+    const { totalCopies, borrowedCopies, availableCopies, status } = computeBookAvailability(
+      bookData.totalCopies || 1,
+      bookData.borrowedCopies || 0
+    );
+
     const newBook: Book = {
       ...bookData,
       id: 'book-' + Date.now(),
       addedDate: new Date().toISOString().split('T')[0],
-      status: bookData.status || 'Disponible',
-      totalCopies: bookData.totalCopies || 1,
-      availableCopies: bookData.status === 'Indisponible' ? 0 : Math.max(1, bookData.availableCopies || 1),
+      totalCopies,
+      borrowedCopies,
+      availableCopies,
+      status,
     };
 
     setBooks(prev => [newBook, ...prev]);
-    addToast('success', 'Ouvrage enregistré', `« ${newBook.title} » a été ajouté au catalogue.`);
+    addToast('success', 'Ouvrage enregistré', `« ${newBook.title} » a été ajouté au catalogue (${availableCopies}/${totalCopies} disponible(s) - ${status}).`);
     return { success: true, message: 'Ouvrage enregistré.', book: newBook };
   };
 
@@ -370,18 +406,21 @@ export const LibraryProvider: React.FC<{ children: ReactNode }> = ({ children })
     setBooks(prev =>
       prev.map(b => {
         if (b.id !== id) return b;
-        const updated = { ...b, ...updates };
-        // Sync available copies if status changed
-        if (updates.status === 'Indisponible') {
-          updated.availableCopies = 0;
-        } else if (updates.status === 'Disponible' && updated.availableCopies === 0) {
-          updated.availableCopies = Math.max(1, updated.totalCopies || 1);
-        }
-        return updated;
+        const nextTotal = updates.totalCopies !== undefined ? updates.totalCopies : b.totalCopies;
+        const nextBorrowed = updates.borrowedCopies !== undefined ? updates.borrowedCopies : b.borrowedCopies;
+        const { totalCopies, borrowedCopies, availableCopies, status } = computeBookAvailability(nextTotal, nextBorrowed);
+        return {
+          ...b,
+          ...updates,
+          totalCopies,
+          borrowedCopies,
+          availableCopies,
+          status,
+        };
       })
     );
 
-    addToast('success', 'Fiche modifiée', 'Les informations du livre ont été mises à jour.');
+    addToast('success', 'Fiche modifiée', 'Les informations du livre ont été mises à jour avec cohérence de stock.');
     return { success: true, message: 'Mise à jour effectuée.' };
   };
 
@@ -398,50 +437,60 @@ export const LibraryProvider: React.FC<{ children: ReactNode }> = ({ children })
     return { success: true, message: 'Livre supprimé.' };
   };
 
-  // Book Operation: Toggle Availability (Manager only)
-  const toggleBookAvailability = (id: string) => {
-    if (userSession?.role !== 'librarian') {
-      addToast('error', 'Action non autorisée', 'Seul le gestionnaire peut modifier la disponibilité.');
-      return { success: false, message: 'Action réservée au gestionnaire.' };
+  // Loan Operation: Emprunt (met automatiquement à jour exemplaires disponibles et statut)
+  const borrowBook = (id: string) => {
+    const target = books.find(b => b.id === id);
+    if (!target) {
+      addToast('error', 'Erreur', 'Ouvrage introuvable.');
+      return { success: false, message: 'Ouvrage introuvable.' };
     }
 
-    let newStatus: BookAvailability = 'Disponible';
+    if (target.availableCopies <= 0 || target.borrowedCopies >= target.totalCopies) {
+      addToast('warning', 'Aucun exemplaire disponible', `Tous les exemplaires de « ${target.title} » sont déjà empruntés.`);
+      return { success: false, message: 'Aucun exemplaire disponible.' };
+    }
+
+    const nextBorrowed = target.borrowedCopies + 1;
+    const { totalCopies, borrowedCopies, availableCopies, status } = computeBookAvailability(target.totalCopies, nextBorrowed);
+
     setBooks(prev =>
-      prev.map(b => {
-        if (b.id !== id) return b;
-        newStatus = b.status === 'Disponible' ? 'Indisponible' : 'Disponible';
-        return {
-          ...b,
-          status: newStatus,
-          availableCopies: newStatus === 'Disponible' ? Math.max(1, b.availableCopies || 1) : 0,
-        };
-      })
+      prev.map(b => (b.id === id ? { ...b, totalCopies, borrowedCopies, availableCopies, status } : b))
     );
 
-    addToast('success', 'Statut mis à jour', `L'ouvrage est maintenant ${newStatus}.`);
-    return { success: true, message: `Disponibilité modifiée en ${newStatus}.`, newStatus };
+    addToast(
+      'success',
+      'Emprunt enregistré',
+      `1 exemplaire emprunté pour « ${target.title} ». Disponibilité restante : ${availableCopies}/${totalCopies} (${status}).`
+    );
+    return { success: true, message: 'Emprunt enregistré.' };
   };
 
-  // Set Availability explicitly
-  const setBookAvailability = (id: string, status: BookAvailability) => {
-    if (userSession?.role !== 'librarian') {
-      addToast('error', 'Action non autorisée', 'Seul le gestionnaire peut modifier la disponibilité.');
-      return { success: false, message: 'Action réservée au gestionnaire.' };
+  // Return Operation: Retour (met automatiquement à jour exemplaires disponibles et statut)
+  const returnBook = (id: string) => {
+    const target = books.find(b => b.id === id);
+    if (!target) {
+      addToast('error', 'Erreur', 'Ouvrage introuvable.');
+      return { success: false, message: 'Ouvrage introuvable.' };
     }
 
+    if (target.borrowedCopies <= 0) {
+      addToast('info', 'Retour impossible', `Tous les exemplaires de « ${target.title} » sont déjà en rayon.`);
+      return { success: false, message: 'Aucun exemplaire emprunté.' };
+    }
+
+    const nextBorrowed = target.borrowedCopies - 1;
+    const { totalCopies, borrowedCopies, availableCopies, status } = computeBookAvailability(target.totalCopies, nextBorrowed);
+
     setBooks(prev =>
-      prev.map(b => {
-        if (b.id !== id) return b;
-        return {
-          ...b,
-          status,
-          availableCopies: status === 'Disponible' ? Math.max(1, b.availableCopies || 1) : 0,
-        };
-      })
+      prev.map(b => (b.id === id ? { ...b, totalCopies, borrowedCopies, availableCopies, status } : b))
     );
 
-    addToast('success', 'Statut mis à jour', `L'ouvrage est maintenant ${status}.`);
-    return { success: true, message: `Disponibilité définie sur ${status}.` };
+    addToast(
+      'success',
+      'Retour enregistré',
+      `1 exemplaire retourné pour « ${target.title} ». Disponibilité actuelle : ${availableCopies}/${totalCopies} (${status}).`
+    );
+    return { success: true, message: 'Retour enregistré.' };
   };
 
   const resetCatalogToDefault = () => {
@@ -457,10 +506,16 @@ export const LibraryProvider: React.FC<{ children: ReactNode }> = ({ children })
 
   const stats = useMemo(() => {
     const total = books.length;
+    const totalCopies = books.reduce((sum, b) => sum + (b.totalCopies || 0), 0);
+    const totalBorrowedCopies = books.reduce((sum, b) => sum + (b.borrowedCopies || 0), 0);
+    const totalAvailableCopies = books.reduce((sum, b) => sum + (b.availableCopies || 0), 0);
     const available = books.filter(b => b.status === 'Disponible').length;
     const unavailable = total - available;
     return {
       totalBooks: total,
+      totalAvailableCopies,
+      totalCopies,
+      totalBorrowedCopies,
       availableCount: available,
       unavailableCount: unavailable,
     };
@@ -481,8 +536,8 @@ export const LibraryProvider: React.FC<{ children: ReactNode }> = ({ children })
         addBook,
         updateBook,
         deleteBook,
-        toggleBookAvailability,
-        setBookAvailability,
+        borrowBook,
+        returnBook,
         resetCatalogToDefault,
         stats,
       }}

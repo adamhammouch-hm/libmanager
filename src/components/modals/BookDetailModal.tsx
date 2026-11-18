@@ -25,7 +25,7 @@ export const BookDetailModal: React.FC<BookDetailModalProps> = ({
   isManager = false,
   onEdit,
 }) => {
-  const { books, deleteBook, toggleBookAvailability } = useLibrary();
+  const { books, deleteBook, borrowBook, returnBook } = useLibrary();
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
 
   if (!isOpen || !bookId) return null;
@@ -118,7 +118,7 @@ export const BookDetailModal: React.FC<BookDetailModalProps> = ({
                 </div>
                 <div>
                   <span className="text-[10px] uppercase font-bold tracking-wider block opacity-75">
-                    Disponibilité
+                    Statut automatique
                   </span>
                   <p className="text-sm sm:text-base font-bold">
                     {book.status}
@@ -126,20 +126,14 @@ export const BookDetailModal: React.FC<BookDetailModalProps> = ({
                 </div>
               </div>
 
-              {/* Manager quick toggle directly inside availability card */}
-              {isManager && (
-                <button
-                  type="button"
-                  onClick={() => toggleBookAvailability(book.id)}
-                  className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all cursor-pointer shadow-xs ${
-                    isAvailable
-                      ? 'bg-rose-100 hover:bg-rose-200 text-rose-800'
-                      : 'bg-emerald-100 hover:bg-emerald-200 text-emerald-800'
-                  }`}
-                >
-                  {isAvailable ? 'Rendre Indisponible' : 'Rendre Disponible'}
-                </button>
-              )}
+              <div className="text-right">
+                <span className="text-xs font-mono font-bold block">
+                  {book.availableCopies} / {book.totalCopies}
+                </span>
+                <span className="text-[10px] opacity-75">
+                  en rayon
+                </span>
+              </div>
             </div>
 
             {/* Emplacement / Location */}
@@ -159,6 +153,60 @@ export const BookDetailModal: React.FC<BookDetailModalProps> = ({
                 </p>
               </div>
             </div>
+          </div>
+
+          {/* Detailed Stock & Availability breakdown */}
+          <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-slate-800 uppercase tracking-wider">
+                État des exemplaires & Disponibilité
+              </span>
+              <span className="text-[11px] text-slate-500 font-mono">
+                Règle : Disponibilité = Total ({book.totalCopies}) - Empruntés ({book.borrowedCopies})
+              </span>
+            </div>
+
+            <div className="grid grid-cols-3 gap-3 text-center">
+              <div className="p-2.5 bg-white rounded-lg border border-slate-200/90 shadow-2xs">
+                <span className="text-[10px] uppercase font-bold text-slate-500 block">Total exemplaires</span>
+                <span className="text-lg font-bold text-slate-900 font-mono">{book.totalCopies}</span>
+              </div>
+              <div className="p-2.5 bg-white rounded-lg border border-slate-200/90 shadow-2xs">
+                <span className="text-[10px] uppercase font-bold text-amber-700 block">Empruntés</span>
+                <span className="text-lg font-bold text-amber-900 font-mono">{book.borrowedCopies}</span>
+              </div>
+              <div className="p-2.5 bg-white rounded-lg border border-slate-200/90 shadow-2xs">
+                <span className="text-[10px] uppercase font-bold text-emerald-700 block">Disponibles</span>
+                <span className="text-lg font-bold text-emerald-700 font-mono">{book.availableCopies}</span>
+              </div>
+            </div>
+
+            {/* Quick Loan / Return controls for manager */}
+            {isManager && (
+              <div className="pt-2 border-t border-slate-200/60 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
+                <span className="text-[11px] text-slate-600 font-medium">
+                  Gestion des mouvements d'exemplaires :
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={book.availableCopies <= 0}
+                    onClick={() => borrowBook(book.id)}
+                    className="flex-1 sm:flex-none px-3 py-1.5 text-xs font-semibold rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                  >
+                    + Enregistrer un emprunt
+                  </button>
+                  <button
+                    type="button"
+                    disabled={book.borrowedCopies <= 0}
+                    onClick={() => returnBook(book.id)}
+                    className="flex-1 sm:flex-none px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-200 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                  >
+                    - Enregistrer un retour
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Description / Synopsis */}

@@ -40,7 +40,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
   onEditBook,
   onSelectBook,
 }) => {
-  const { books, deleteBook, toggleBookAvailability } = useLibrary();
+  const { books, stats, deleteBook, borrowBook, returnBook } = useLibrary();
 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<'Toutes' | BookCategory>('Toutes');
@@ -246,6 +246,42 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
         )}
       </div>
 
+      {/* Manager Global Stats Banner */}
+      {isManager && (
+        <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs p-3.5 sm:p-4">
+          <div className="flex items-center justify-between mb-2">
+            <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+              Statistiques globales de la bibliothèque
+            </span>
+            <span className="text-[10px] text-slate-400 font-mono">
+              Calcul automatique de la disponibilité
+            </span>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
+            <div className="p-2.5 bg-slate-50 rounded-xl border border-slate-100">
+              <span className="text-[10px] uppercase font-bold text-slate-500 block">Total de livres</span>
+              <span className="text-base sm:text-lg font-extrabold text-slate-900 font-mono">{stats.totalBooks}</span>
+              <span className="text-[10px] text-slate-400 block mt-0.5">titres enregistrés</span>
+            </div>
+            <div className="p-2.5 bg-emerald-50/70 rounded-xl border border-emerald-100">
+              <span className="text-[10px] uppercase font-bold text-emerald-800 block">Exemplaires disponibles</span>
+              <span className="text-base sm:text-lg font-extrabold text-emerald-700 font-mono">{stats.totalAvailableCopies}</span>
+              <span className="text-[10px] text-emerald-600 block mt-0.5">en rayon</span>
+            </div>
+            <div className="p-2.5 bg-amber-50/70 rounded-xl border border-amber-100">
+              <span className="text-[10px] uppercase font-bold text-amber-800 block">Exemplaires empruntés</span>
+              <span className="text-base sm:text-lg font-extrabold text-amber-800 font-mono">{stats.totalBorrowedCopies}</span>
+              <span className="text-[10px] text-amber-600 block mt-0.5">en circulation</span>
+            </div>
+            <div className="p-2.5 bg-slate-50 rounded-xl border border-slate-100">
+              <span className="text-[10px] uppercase font-bold text-slate-500 block">Total exemplaires</span>
+              <span className="text-base sm:text-lg font-extrabold text-slate-800 font-mono">{stats.totalCopies}</span>
+              <span className="text-[10px] text-slate-400 block mt-0.5">fonds documentaire</span>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Catalog Counts */}
       <div className="flex items-center justify-between text-xs text-slate-500 px-1">
         <span>
@@ -255,7 +291,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
           {availabilityFilter !== 'all' ? ` · ${availabilityFilter === 'available' ? 'Disponibles' : 'Indisponibles'}` : ''}
         </span>
         <span className="font-mono text-[11px] text-slate-400">
-          Total bibliothèque : {books.length}
+          Total bibliothèque : {books.length} livres · {stats.totalAvailableCopies} ex. dispo
         </span>
       </div>
 
@@ -354,10 +390,35 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
                     </div>
                   </div>
 
+                  {/* Manager: Stock details (Total, Empruntés, Disponibles) */}
+                  {isManager ? (
+                    <div className="mt-3 p-2 bg-slate-50 rounded-xl border border-slate-100 grid grid-cols-3 gap-1 text-center">
+                      <div title="Nombre total d'exemplaires">
+                        <span className="text-[9px] uppercase font-bold text-slate-500 block">Total</span>
+                        <span className="text-xs font-bold text-slate-900 font-mono">{book.totalCopies}</span>
+                      </div>
+                      <div title="Exemplaires empruntés">
+                        <span className="text-[9px] uppercase font-bold text-amber-700 block">Empruntés</span>
+                        <span className="text-xs font-bold text-amber-800 font-mono">{book.borrowedCopies}</span>
+                      </div>
+                      <div title="Exemplaires disponibles en rayon">
+                        <span className="text-[9px] uppercase font-bold text-emerald-700 block">Dispo</span>
+                        <span className="text-xs font-bold text-emerald-700 font-mono">{book.availableCopies}</span>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="mt-3 text-[11px] text-slate-500 flex items-center justify-between">
+                      <span>Exemplaires en rayon :</span>
+                      <strong className={`font-mono ${book.availableCopies > 0 ? 'text-emerald-700' : 'text-rose-700'}`}>
+                        {book.availableCopies} / {book.totalCopies}
+                      </strong>
+                    </div>
+                  )}
+
                   {/* Bottom Action Area */}
-                  <div className="mt-4 pt-3 border-t border-slate-100">
+                  <div className="mt-3 pt-3 border-t border-slate-100">
                     {isManager ? (
-                      /* Manager Actions: Toggle availability, Edit, Delete */
+                      /* Manager Actions: Quick Emprunt/Retour, Edit, Delete */
                       <div className="space-y-2">
                         {isDeleting ? (
                           <div className="p-2 bg-rose-50 border border-rose-200 rounded-xl space-y-2 text-center">
@@ -382,17 +443,27 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
                           </div>
                         ) : (
                           <>
-                            {/* Toggle Availability Button */}
-                            <button
-                              onClick={() => toggleBookAvailability(book.id)}
-                              className={`w-full py-2 px-3 text-xs font-semibold rounded-xl border flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                                isAvailable
-                                  ? 'bg-rose-50 hover:bg-rose-100 text-rose-800 border-rose-200'
-                                  : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-200'
-                              }`}
-                            >
-                              <span>Changer état &rarr; {isAvailable ? 'Rendre Indisponible' : 'Rendre Disponible'}</span>
-                            </button>
+                            {/* Movement Buttons: Emprunt / Retour */}
+                            <div className="grid grid-cols-2 gap-1.5">
+                              <button
+                                type="button"
+                                disabled={book.availableCopies <= 0}
+                                onClick={() => borrowBook(book.id)}
+                                className="py-1.5 px-2 text-[11px] font-semibold rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                                title={book.availableCopies > 0 ? "Enregistrer un emprunt (+1)" : "Aucun exemplaire disponible"}
+                              >
+                                + Emprunt
+                              </button>
+                              <button
+                                type="button"
+                                disabled={book.borrowedCopies <= 0}
+                                onClick={() => returnBook(book.id)}
+                                className="py-1.5 px-2 text-[11px] font-semibold rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-200 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                                title={book.borrowedCopies > 0 ? "Enregistrer un retour (-1)" : "Aucun exemplaire emprunté"}
+                              >
+                                - Retour
+                              </button>
+                            </div>
 
                             {/* Edit & Delete Mini-buttons */}
                             <div className="flex items-center gap-1.5">
@@ -439,7 +510,8 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
                   <th className="py-3 px-4">Titre & Auteur</th>
                   <th className="py-3 px-3">Catégorie</th>
                   <th className="py-3 px-3">Emplacement</th>
-                  <th className="py-3 px-3">Disponibilité</th>
+                  <th className="py-3 px-3">{isManager ? 'Exemplaires (Total / Empruntés / Dispo)' : 'Exemplaires disponibles'}</th>
+                  <th className="py-3 px-3">Statut</th>
                   <th className="py-3 px-4 text-right">Actions</th>
                 </tr>
               </thead>
@@ -450,7 +522,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
                     <tr key={book.id} className="hover:bg-slate-50/80 transition-colors">
                       <td className="py-3 px-4">
                         <button
-                          onClick={() => onSelectBook(book.id)}
+                           onClick={() => onSelectBook(book.id)}
                           className="font-bold text-slate-900 hover:underline text-left block truncate max-w-xs cursor-pointer"
                         >
                           {book.title}
@@ -462,6 +534,21 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
                       </td>
                       <td className="py-3 px-3 font-mono text-slate-600 truncate max-w-[140px]">
                         {book.location}
+                      </td>
+                      <td className="py-3 px-3">
+                        {isManager ? (
+                          <div className="flex items-center gap-2 font-mono text-xs">
+                            <span title="Total" className="text-slate-700">T: <strong>{book.totalCopies}</strong></span>
+                            <span className="text-slate-300">|</span>
+                            <span title="Empruntés" className="text-amber-800">E: <strong>{book.borrowedCopies}</strong></span>
+                            <span className="text-slate-300">|</span>
+                            <span title="Disponibles" className="text-emerald-700">D: <strong>{book.availableCopies}</strong></span>
+                          </div>
+                        ) : (
+                          <span className="font-mono text-slate-700">
+                            <strong>{book.availableCopies}</strong> / {book.totalCopies}
+                          </span>
+                        )}
                       </td>
                       <td className="py-3 px-3">
                         <span
@@ -501,15 +588,22 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
                             ) : (
                               <>
                                 <button
-                                  onClick={() => toggleBookAvailability(book.id)}
-                                  className={`px-2 py-1 text-[11px] font-semibold rounded-lg border cursor-pointer ${
-                                    isAvailable
-                                      ? 'bg-rose-50 text-rose-800 border-rose-200 hover:bg-rose-100'
-                                      : 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
-                                  }`}
-                                  title="Changer la disponibilité"
+                                  type="button"
+                                  disabled={book.availableCopies <= 0}
+                                  onClick={() => borrowBook(book.id)}
+                                  className="px-2 py-1 text-[11px] font-semibold rounded-lg bg-amber-50 text-amber-900 border border-amber-200 hover:bg-amber-100 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                                  title="Enregistrer un emprunt (+1)"
                                 >
-                                  {isAvailable ? 'Rendre Indisp.' : 'Rendre Disp.'}
+                                  + Emprunt
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={book.borrowedCopies <= 0}
+                                  onClick={() => returnBook(book.id)}
+                                  className="px-2 py-1 text-[11px] font-semibold rounded-lg bg-emerald-50 text-emerald-900 border border-emerald-200 hover:bg-emerald-100 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                                  title="Enregistrer un retour (-1)"
+                                >
+                                  Retour
                                 </button>
                                 <button
                                   onClick={() => onEditBook(book)}
